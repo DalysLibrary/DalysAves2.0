@@ -1,0 +1,113 @@
+#include "NetworkModeSelectionActivity.h"
+
+#include <GfxRenderer.h>
+#include <I18n.h>
+
+#include "MappedInputManager.h"
+#include "components/UITheme.h"
+#include "components/UiAppHelpers.h"
+#include "fontIds.h"
+
+namespace fui = freeink::ui;
+
+namespace {
+constexpr StrId menuItems[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
+    StrId::STR_JOIN_NETWORK,
+    StrId::STR_CALIBRE_WIRELESS,
+    StrId::STR_CREATE_HOTSPOT,
+    StrId::STR_AVESO3_RECEIVE,
+#if FREEINK_CAP_USB_MSC
+    StrId::STR_USB_DRIVE,
+#endif
+};
+constexpr StrId menuDescs[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
+    StrId::STR_JOIN_DESC,
+    StrId::STR_CALIBRE_DESC,
+    StrId::STR_HOTSPOT_DESC,
+    StrId::STR_AVESO3_RECEIVE_DESC,
+#if FREEINK_CAP_USB_MSC
+    StrId::STR_USB_DRIVE_DESC,
+#endif
+};
+constexpr UIIcon menuIcons[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
+    UIIcon::Wifi,
+    UIIcon::Library,
+    UIIcon::Hotspot,
+    UIIcon::SendToAvesO3,
+#if FREEINK_CAP_USB_MSC
+    UIIcon::Usb,
+#endif
+};
+constexpr NetworkMode menuModes[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
+    NetworkMode::JOIN_NETWORK,
+    NetworkMode::CONNECT_CALIBRE,
+    NetworkMode::CREATE_HOTSPOT,
+    NetworkMode::AVESO3_RECEIVE,
+#if FREEINK_CAP_USB_MSC
+    NetworkMode::USB_DRIVE,
+#endif
+};
+}  // namespace
+
+NetworkModeSelectionActivity::NetworkModeSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+    : UiListActivity("NetworkModeSelection", renderer, mappedInput) {
+  uiTarget.setFont(fui::GfxRendererTarget::FONT_BODY, UI_10_FONT_ID);
+  uiTarget.setFont(fui::GfxRendererTarget::FONT_SMALL, SMALL_FONT_ID);
+
+  // Entirely static, so built once here rather than every buildScreen() call.
+  for (int i = 0; i < MENU_ITEM_COUNT; i++) {
+    fui::ListItem item;
+    item.label = I18N.get(menuItems[i]);
+    item.subtitle = I18N.get(menuDescs[i]);
+    item.icon = listIconFor(menuIcons[i], 32);  // subtitle rows carry the larger icon
+    item.actionValue = static_cast<int16_t>(i);
+    rowItems_[i] = item;
+  }
+}
+
+int NetworkModeSelectionActivity::listCount() const { return MENU_ITEM_COUNT; }
+
+const char* NetworkModeSelectionActivity::headerTitle() const { return tr(STR_FILE_TRANSFER); }
+
+void NetworkModeSelectionActivity::activateIndex(const int index) {
+  // Selection leaves this screen; a lingering flash would gray an unrelated
+  // element on the next render.
+  app.clearTapFlash();
+  nav.selected = index;
+
+  onModeSelected(menuModes[index]);
+}
+
+void NetworkModeSelectionActivity::buildScreen(UiScreen& screen) {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  // Content below the GUI.drawHeader band, above the button hints.
+  screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
+                                                static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+  screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+
+  // rowItems_ was built once in the constructor and is reused here on every
+  // repaint.
+  fui::ListProps props;
+  props.items = rowItems_;
+  props.count = static_cast<uint16_t>(MENU_ITEM_COUNT);
+  props.action = ACTION_ROW;
+  props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
+  props.labelText = screen.theme().bodyText;
+  props.labelText.maxLines = 2;
+  props.subtitleText = screen.theme().smallText;
+  props.subtitleText.maxLines = 2;
+  syncListViewport(screen, props);
+  screen.list(props);
+}
+
+void NetworkModeSelectionActivity::onModeSelected(NetworkMode mode) {
+  setResult(NetworkModeResult{mode});
+  finish();
+}
+
+void NetworkModeSelectionActivity::onCancel() {
+  ActivityResult result;
+  result.isCancelled = true;
+  setResult(std::move(result));
+  finish();
+}
